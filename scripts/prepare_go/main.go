@@ -2182,6 +2182,31 @@ func trackedContains(path, name string) bool {
 	return false
 }
 
+func sliceSetEqual(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	seen := make(map[string]int, len(a))
+	for _, x := range a { seen[x]++ }
+	for _, x := range b {
+		if seen[x] == 0 { return false }
+		seen[x]--
+	}
+	return true
+}
+
+func statsRelevantChange(oldRec, rec *Rec) (bool, bool, bool, bool) {
+	// returns changed, unitOrTypeChanged, collectionsChanged, objectTypesOrSourceChanged
+	if oldRec == nil { return true, true, true, true }
+	unitChanged := oldRec.Unit != rec.Unit
+	typeChanged := oldRec.Type != rec.Type
+	setsChanged := !sliceSetEqual(oldRec.Sets, rec.Sets)
+	objChanged := !sliceSetEqual(oldRec.ObjectTypes, rec.ObjectTypes)
+	sourceChanged := oldRec.DataSource != rec.DataSource
+	changed := unitChanged || typeChanged || setsChanged || objChanged || sourceChanged
+	return changed, unitChanged || typeChanged, setsChanged, objChanged || sourceChanged
+}
+
 func runIncremental(root, mode string, changed []string) error {
 	t0 := time.Now()
 	events, err := loadEvents(changed)
@@ -2196,33 +2221,13 @@ func runIncremental(root, mode string, changed []string) error {
 		return err
 	}
 	cw := bufio.NewWriterSize(cf, 1<<20)
-	st := newStats()
-	if b, err := os.ReadFile(filepath.Join(root, statsPath)); err == nil {
-		_ = json.Unmarshal(b, st)
-	}
-	if st.Units == nil { st.Units = map[string]*UnitStats{} }
-	if st.Types == nil { st.Types = map[string]int{} }
-	if st.ObjTypes == nil { st.ObjTypes = map[string]int{} }
-	if st.Collections == nil { st.Collections = map[string]int{} }
-	ensureUnit := func(code string) *UnitStats {
-		us := st.Units[code]
-		if us == nil {
-			us = newUnitStats()
-			st.Units[code] = us
-		}
-		if us.Types == nil { us.Types = map[string]int{} }
-		if us.ObjTypes == nil { us.ObjTypes = map[string]int{} }
-		if us.Sources == nil { us.Sources = map[string]int{} }
-		if us.Collections == nil { us.Collections = map[string]int{} }
-
-		return us
-	}
-	_ = ensureUnit
 	affected := []string{}
 	deleted := []string{}
 	changedBase := map[string]bool{}
 	type collKey struct{ unit, name string }
 	changedColl := map[collKey]bool{}
+	type statOp struct { add bool; rec *Rec }
+	statOps := []statOp{}
 	ip := instPrefix(mode)
 
 	for _, ev := range events {
@@ -2243,30 +2248,18 @@ func runIncremental(root, mode string, changed []string) error {
 			if u, ok := oldCtx["u"].(string); ok { unit = u }
 		}
 		var oldRec *Rec
-		if oldCtx != nil {
-			oldRec = recFromContext(oldCtx, mode)
-			for _, s := range oldRec.Sets {
-				changedColl[collKey{oldRec.Unit, s}] = true
-			}
-		}
+		if oldCtx != nil { oldRec = recFromContext(oldCtx, mode) }
 		switch op {
 		case "delete":
 			deleted = append(deleted, name)
+			if oldRec != nil { statOps = append(statOps, statOp{add: false, rec: oldRec}) } else { statOps = append(statOps, statOp{add: false, rec: &Rec{Unit: unit}}) }
 			if oldRec != nil {
-				st.remove(oldRec)
-			} else {
-				st.Total--
-				if us := st.Units[unit]; us != nil {
-					us.Count--
-					if us.Count <= 0 { delete(st.Units, unit) }
-				}
+				for _, s := range oldRec.Sets { changedColl[collKey{oldRec.Unit, s}] = true }
 			}
 			_ = os.Remove(cp)
 			_ = os.Remove(filepath.Join(root, "public", name+".html"))
 			if err := rewriteTracked(trackedPath, nil, name); err != nil { return err }
-			if unit != "" {
-				_ = rewriteUnitRoutes(filepath.Join(root, routesDir, slugify(unit)+".jsonl"), name)
-			}
+			if unit != "" { _ = rewriteUnitRoutes(filepath.Join(root, routesDir, slugify(unit)+".jsonl"), name) }
 			line, _ := json.Marshal(changeLine{Op: "delete", Old: oldSearch})
 			cw.Write(line); cw.WriteByte('\n')
 			changedBase["index"] = true
@@ -2277,7 +2270,6 @@ func runIncremental(root, mode string, changed []string) error {
 			rec, err := buildRec(ev.Record, unit, mode, unitNames)
 			if err != nil { return err }
 			if unit == "" { unit = rec.Unit }
-			if oldRec != nil { st.remove(oldRec) }
 			if err := writeJSON(cp, rec.Ctx); err != nil { return err }
 			if op == "add" && !trackedContains(trackedPath, name) {
 				tline, _ := json.Marshal(map[string]any{"name": name, "title": "", "template": rec.Template})
@@ -2285,34 +2277,28 @@ func runIncremental(root, mode string, changed []string) error {
 				rline, _ := json.Marshal(map[string]any{"id": rec.Name, "url": rec.URL, "unit": rec.Unit, "family": "record", "title": rec.Title})
 				if err := appendUnitRoute(root, rec.Unit, rline); err != nil { return err }
 			}
-			st.add(rec)
-			for _, s := range rec.Sets { changedColl[collKey{rec.Unit, s}] = true }
-			if oldRec != nil {
-				for _, s := range oldRec.Sets { changedColl[collKey{oldRec.Unit, s}] = true }
-			}
 			affected = append(affected, rec.Name)
 			line, _ := json.Marshal(changeLine{Op: op, Old: oldSearch, New: rec.Search})
 			cw.Write(line); cw.WriteByte('\n')
-			unitChanged := oldRec != nil && oldRec.Unit != rec.Unit
-			typeChanged := oldRec != nil && oldRec.Type != rec.Type
-			setsChanged := false
-			if oldRec != nil {
-				oldSet := map[string]bool{}
-				for _, s := range oldRec.Sets { oldSet[s] = true }
-				for _, s := range rec.Sets { if !oldSet[s] { setsChanged = true; break } }
-				if len(oldRec.Sets) != len(rec.Sets) { setsChanged = true }
-			}
+			relevant, unitOrType, setsChanged, objOrSource := statsRelevantChange(oldRec, rec)
 			if op == "add" || oldRec == nil {
+				statOps = append(statOps, statOp{add: true, rec: rec})
 				changedBase["index"] = true
 				changedBase[ip] = true
 				if rec.Unit != "" { changedBase[ip+"/"+slugify(rec.Unit)] = true }
-			} else {
-				if unitChanged || typeChanged || setsChanged {
+				for _, s := range rec.Sets { changedColl[collKey{rec.Unit, s}] = true }
+			} else if relevant {
+				statOps = append(statOps, statOp{add: false, rec: oldRec}, statOp{add: true, rec: rec})
+				if setsChanged {
+					for _, s := range rec.Sets { changedColl[collKey{rec.Unit, s}] = true }
+					for _, s := range oldRec.Sets { changedColl[collKey{oldRec.Unit, s}] = true }
+				}
+				if unitOrType || objOrSource {
 					changedBase["index"] = true
 					changedBase[ip] = true
 				}
 				if rec.Unit != "" { changedBase[ip+"/"+slugify(rec.Unit)] = true }
-				if unitChanged && oldRec.Unit != "" { changedBase[ip+"/"+slugify(oldRec.Unit)] = true }
+				if unitOrType && oldRec.Unit != "" && oldRec.Unit != rec.Unit { changedBase[ip+"/"+slugify(oldRec.Unit)] = true }
 			}
 		default:
 			return fmt.Errorf("unknown op %q", op)
@@ -2321,72 +2307,83 @@ func runIncremental(root, mode string, changed []string) error {
 	if err := cw.Flush(); err != nil { return err }
 	if err := cf.Close(); err != nil { return err }
 	if err := os.Rename(changesFile+".tmp", changesFile); err != nil { return err }
-	if err := writeJSON(filepath.Join(root, statsPath), st); err != nil { return err }
-	namesOut := map[string]string{}
-	for code, us := range st.Units { namesOut[code] = unitNameFor(code, unitNames, us) }
-	_ = writeJSON(filepath.Join(root, "generated", "unit-names.json"), namesOut)
-	base := basePageContexts(mode, st, namesOut)
-	pagesTracked := trackedPath
-	cbNames := make([]string, 0, len(changedBase))
-	for name := range changedBase { cbNames = append(cbNames, name) }
-	sort.Strings(cbNames)
-	for _, name := range cbNames {
-		ctx, ok := base[name]
-		if !ok { continue }
-		if name == "index" {
-			ctx["heading"] = "Smithsonian Open Access collections"; ctx["url"] = "/"
-		} else if name == ip {
-			ctx["heading"] = "Institutions and units"; ctx["url"] = "/" + ip
-		} else if strings.HasPrefix(name, ip+"/") {
-			ctx["heading"] = ctx["name"]; ctx["url"] = "/" + name
+	if len(statOps) > 0 || len(changedBase) > 0 || len(changedColl) > 0 {
+		st := newStats()
+		if b, err := os.ReadFile(filepath.Join(root, statsPath)); err == nil { _ = json.Unmarshal(b, st) }
+		if st.Units == nil { st.Units = map[string]*UnitStats{} }
+		if st.Types == nil { st.Types = map[string]int{} }
+		if st.ObjTypes == nil { st.ObjTypes = map[string]int{} }
+		if st.Collections == nil { st.Collections = map[string]int{} }
+		for _, op := range statOps {
+			if op.add { st.add(op.rec) } else { st.remove(op.rec) }
 		}
-		normalizePageCtx(ctx)
-		if err := writeJSON(contextPath(root, name), ctx); err != nil { return err }
-		tname := name
-		routeID := name
-		if name == "index" { tname = "/"; routeID = "/" }
-		if !trackedContains(pagesTracked, tname) {
-			tpl, url := "templates/home.html", "/"
-			switch {
-			case name == ip: tpl, url = "templates/institutions.html", "/"+ip
-			case strings.HasPrefix(name, ip+"/"): tpl, url = "templates/institution.html", "/"+name
+		if err := writeJSON(filepath.Join(root, statsPath), st); err != nil { return err }
+		namesOut := map[string]string{}
+		for code, us := range st.Units { namesOut[code] = unitNameFor(code, unitNames, us) }
+		_ = writeJSON(filepath.Join(root, "generated", "unit-names.json"), namesOut)
+		base := basePageContexts(mode, st, namesOut)
+		pagesTracked := trackedPath
+		cbNames := make([]string, 0, len(changedBase))
+		for name := range changedBase { cbNames = append(cbNames, name) }
+		sort.Strings(cbNames)
+		for _, name := range cbNames {
+			ctx, ok := base[name]
+			if !ok { continue }
+			if name == "index" {
+				ctx["heading"] = "Smithsonian Open Access collections"; ctx["url"] = "/"
+			} else if name == ip {
+				ctx["heading"] = "Institutions and units"; ctx["url"] = "/" + ip
+			} else if strings.HasPrefix(name, ip+"/") {
+				ctx["heading"] = ctx["name"]; ctx["url"] = "/" + name
 			}
-			tline, _ := json.Marshal(map[string]any{"name": tname, "title": "", "template": tpl})
-			_ = appendTrackedLine(pagesTracked, tline)
-			rline, _ := json.Marshal(map[string]any{"id": routeID, "url": url, "unit": "PAGES", "family": "page", "title": ""})
-			_ = appendPagesRoute(root, rline)
-		}
-		affected = append(affected, tname)
-	}
-	if mode == "faithful" {
-		ckList := make([]collKey, 0, len(changedColl))
-		for k := range changedColl { ckList = append(ckList, k) }
-		sort.Slice(ckList, func(i, j int) bool { if ckList[i].unit != ckList[j].unit { return ckList[i].unit < ckList[j].unit }; return ckList[i].name < ckList[j].name })
-		for _, k := range ckList {
-			us := st.Units[k.unit]
-			count := 0
-			if us != nil { count = us.Collections[k.name] }
-			slug := slugify(k.name)
-			if len(slug) > 70 { slug = slug[:70] }
-			page := "collections/" + slugify(k.unit) + "/" + slug + "-" + hashHex(k.unit+"\x00"+k.name, 10)
-			if count > 0 {
-				usName := unitNameFor(k.unit, namesOut, us)
-				ctx := map[string]any{"mode": mode, "unit": k.unit, "unit_name": usName, "unit_slug": slugify(k.unit), "name": k.name, "count": count, "slug": slug, "search": "/search?coll=" + k.name, "heading": k.name, "url": "/" + page}
-				normalizePageCtx(ctx)
-				if err := writeJSON(contextPath(root, page), ctx); err != nil { return err }
-				if !trackedContains(pagesTracked, page) {
-					tline, _ := json.Marshal(map[string]any{"name": page, "title": "", "template": "templates/collection.html"})
-					_ = appendTrackedLine(pagesTracked, tline)
-					rline, _ := json.Marshal(map[string]any{"id": page, "url": "/" + page, "unit": "PAGES", "family": "page", "title": ""})
-					_ = appendPagesRoute(root, rline)
+			normalizePageCtx(ctx)
+			if err := writeJSON(contextPath(root, name), ctx); err != nil { return err }
+			tname := name
+			routeID := name
+			if name == "index" { tname = "/"; routeID = "/" }
+			if !trackedContains(pagesTracked, tname) {
+				tpl, url := "templates/home.html", "/"
+				switch {
+				case name == ip: tpl, url = "templates/institutions.html", "/"+ip
+				case strings.HasPrefix(name, ip+"/"): tpl, url = "templates/institution.html", "/"+name
 				}
-				affected = append(affected, page)
-			} else {
-				_ = os.Remove(contextPath(root, page))
-				_ = os.Remove(filepath.Join(root, "public", page+".html"))
-				if trackedContains(pagesTracked, page) {
-					_ = rewriteTracked(pagesTracked, nil, page)
-					_ = rewriteUnitRoutes(filepath.Join(root, routesDir, "pages.jsonl"), page)
+				tline, _ := json.Marshal(map[string]any{"name": tname, "title": "", "template": tpl})
+				_ = appendTrackedLine(pagesTracked, tline)
+				rline, _ := json.Marshal(map[string]any{"id": routeID, "url": url, "unit": "PAGES", "family": "page", "title": ""})
+				_ = appendPagesRoute(root, rline)
+			}
+			affected = append(affected, tname)
+		}
+		if mode == "faithful" {
+			ckList := make([]collKey, 0, len(changedColl))
+			for k := range changedColl { ckList = append(ckList, k) }
+			sort.Slice(ckList, func(i, j int) bool { if ckList[i].unit != ckList[j].unit { return ckList[i].unit < ckList[j].unit }; return ckList[i].name < ckList[j].name })
+			for _, k := range ckList {
+				us := st.Units[k.unit]
+				count := 0
+				if us != nil { count = us.Collections[k.name] }
+				slug := slugify(k.name)
+				if len(slug) > 70 { slug = slug[:70] }
+				page := "collections/" + slugify(k.unit) + "/" + slug + "-" + hashHex(k.unit+"\x00"+k.name, 10)
+				if count > 0 {
+					usName := unitNameFor(k.unit, namesOut, us)
+					ctx := map[string]any{"mode": mode, "unit": k.unit, "unit_name": usName, "unit_slug": slugify(k.unit), "name": k.name, "count": count, "slug": slug, "search": "/search?coll=" + k.name, "heading": k.name, "url": "/" + page}
+					normalizePageCtx(ctx)
+					if err := writeJSON(contextPath(root, page), ctx); err != nil { return err }
+					if !trackedContains(pagesTracked, page) {
+						tline, _ := json.Marshal(map[string]any{"name": page, "title": "", "template": "templates/collection.html"})
+						_ = appendTrackedLine(pagesTracked, tline)
+						rline, _ := json.Marshal(map[string]any{"id": page, "url": "/" + page, "unit": "PAGES", "family": "page", "title": ""})
+						_ = appendPagesRoute(root, rline)
+					}
+					affected = append(affected, page)
+				} else {
+					_ = os.Remove(contextPath(root, page))
+					_ = os.Remove(filepath.Join(root, "public", page+".html"))
+					if trackedContains(pagesTracked, page) {
+						_ = rewriteTracked(pagesTracked, nil, page)
+						_ = rewriteUnitRoutes(filepath.Join(root, routesDir, "pages.jsonl"), page)
+					}
 				}
 			}
 		}
@@ -2394,6 +2391,7 @@ func runIncremental(root, mode string, changed []string) error {
 	rep := map[string]any{
 		"events": len(events), "seconds": round3(time.Since(t0).Seconds()), "mode": mode,
 		"affected_names": affected, "deleted_names": deleted, "needs_full_fallback": len(deleted) > 0,
+		"stats_updated": len(statOps) > 0 || len(changedBase) > 0 || len(changedColl) > 0,
 	}
 	_ = writeJSON(filepath.Join(root, prepReportPath), rep)
 	return nil

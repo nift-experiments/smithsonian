@@ -36,7 +36,7 @@ def values(row: dict) -> dict:
                 str(row.get("dates") or ""), str(row.get("sci") or ""), " ".join(topic_vals if isinstance(topic_vals, list) else []),
                 str(row.get("ds") or ""), " ".join(ot_vals if isinstance(ot_vals, list) else []),
                 " ".join(set_vals if isinstance(set_vals, list) else [])]
-    fts_text = (" ".join(key_bits) + " " + str(row.get("text") or ""))[:1600]
+    fts_text = (" ".join(key_bits) + " " + str(row.get("text") or ""))[:900]
     return {
         "id": str(row.get("id") or ""), "url": str(row.get("url") or ""), "unit": str(row.get("u") or ""),
         "type": str(row.get("ty") or ""), "title": str(row.get("t") or ""), "ds": str(row.get("ds") or ""),

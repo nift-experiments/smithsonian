@@ -84,7 +84,7 @@ def row_values(row: dict) -> dict:
         str(row.get("ds") or ""), " ".join(ot_vals if isinstance(ot_vals, list) else []),
         " ".join(set_vals if isinstance(set_vals, list) else []),
     ]
-    fts_text = (" ".join(key_bits) + " " + str(row.get("text") or ""))[:1600]
+    fts_text = (" ".join(key_bits) + " " + str(row.get("text") or ""))[:900]
     out = {
         "id": str(row.get("id") or ""),
         "url": str(row.get("url") or ""),
