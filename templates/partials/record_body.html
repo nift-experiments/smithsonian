@@ -1,0 +1,62 @@
+<main id="main">
+  <div class="wrap">
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Ledger</a><span aria-hidden="true">/</span><a href="/institutions">Institutions</a><span aria-hidden="true">/</span><a href="$[attr_escape(d.unit_url)]">$[html_escape(d.un)]</a><span aria-hidden="true">/</span><span aria-current="page">$[html_escape(d.rid)]</span></nav>
+    <article class="record">
+      <header class="record-head">
+        <p class="kicker">$[html_escape(d.tyl)] · $[html_escape(d.un)] · $[html_escape(d.u)]</p>
+        <h1>$[html_escape(d.t)]</h1>
+        <p class="record-meta"><span>Record $[html_escape(d.rid)]</span><span>Source $[html_escape(d.ds)]</span>@if(d.mod){<span>Updated $[html_escape(d.mod)]</span>}</p>
+      </header>
+      <div class="record-layout">
+        <div class="record-main">
+          @for(g : d.sections){
+          <section class="panel">
+            <h2>$[html_escape(g[0])]</h2>
+            <div class="fact-text">$[html_escape(g[1])]</div>
+          </section>
+          }
+        </div>
+        <aside class="record-aside">
+          <section class="panel rights-panel">
+            <h2>Data &amp; rights</h2>
+            <dl class="facts-list">
+              <dt>Metadata licence</dt><dd>@if(d.lic.uri){<a href="$[attr_escape(d.lic.uri)]" rel="license noopener noreferrer">$[html_escape(d.lic.name)]</a>} else {$[html_escape(d.lic.name)]}</dd>
+              <dt>Access recorded</dt><dd>$[html_escape(d.acc)]</dd>
+              <dt>Record identifier</dt><dd>$[html_escape(d.rid)]</dd>
+              <dt>EDAN reference</dt><dd>$[html_escape(d.edan)]</dd>
+              <dt>Institution</dt><dd><a href="$[attr_escape(d.unit_url)]">$[html_escape(d.un)]</a></dd>
+              <dt>Source record</dt><dd><a href="$[attr_escape(d.src)]" rel="noopener noreferrer">Authoritative upstream record</a></dd>
+            </dl>
+            <p class="fine">Metadata is shown for research and attribution. Media rights and restrictions, where recorded, are preserved below as metadata only. Consult the upstream record for current terms.</p>
+          </section>
+          @if(d.sets){
+          <section class="panel">
+            <h2>Collection relationships</h2>
+            <ul class="tag-list">
+              @for(s : d.sets){<li><a href="/search?coll=$[attr_escape(s)]">$[html_escape(s)]</a></li>}
+            </ul>
+          </section>
+          }
+          @if(d.mc){
+          <section class="panel media-panel">
+            <h2>Media metadata <span class="count-chip">$[d.mc]</span></h2>
+            <p class="fine">Media binaries are not downloaded, stored, redistributed or hotlinked. Recorded media metadata and usage statements are shown for rights review.</p>
+            @for(m : d.media){
+            <article class="media-entry">
+              <p class="media-title">$[html_escape(m.t)] @if(m.a){<span class="chip">$[html_escape(m.a)]</span>}</p>
+              <pre class="media-facts">$[html_escape(m.x)]</pre>
+            </article>
+            }
+          </section>
+          }
+          <section class="panel source-panel">
+            <h2>Source &amp; provenance</h2>
+            <p>This page is an experimental static representation of public Smithsonian Open Access metadata. It is not an official Smithsonian publication.</p>
+            <p><a href="/rights">Data, rights and attribution</a></p>
+          </section>
+        </aside>
+      </div>
+    </article>
+@content
+  </div>
+</main>

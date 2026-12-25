@@ -1,0 +1,35 @@
+$[p := "generated/data/routes/" + page.name + ".json"]$[d := inject(p)]
+<!doctype html>
+<html lang="en">
+<head>
+@input('templates/partials/head.html')
+</head>
+<body>
+@input('templates/partials/header.html')
+<main id="main" class="wrap page prose-page">
+  <p class="eyebrow">Data, rights and care</p>
+  <h1>Data, rights and attribution</h1>
+  <p class="lede">This is an independent experimental migration of public Smithsonian Open Access metadata, not an official Smithsonian publication.</p>
+  <section class="panel">
+    <h2>Metadata attribution</h2>
+    <p>Collection metadata originates from the Smithsonian Institution's Open Access data programme and its contributing museums, archives, libraries and research units. Each record page names its source unit and data source, and links to the authoritative upstream record where one is recorded.</p>
+    <p>Metadata licence and access statements are preserved per record. Many Open Access records are released under CC0 1.0 Universal; other records retain the access statement supplied in the source metadata. Always check the authoritative Smithsonian record for current terms.</p>
+  </section>
+  <section class="panel">
+    <h2>Media rights</h2>
+    <p>Media binaries are not downloaded, stored, redistributed or hotlinked by this experiment. Media metadata is retained as text so that identifiers, dimensions, resource descriptions and usage statements remain available for attribution and rights review. Where a media item records a usage statement such as CC0, that statement is shown alongside the metadata only.</p>
+    <p>Some collection records contain cultural, archival or donor-related restrictions recorded in access or rights fields. These statements are preserved verbatim where present and should be read before reuse.</p>
+  </section>
+  <section class="panel">
+    <h2>No affiliation</h2>
+    <p>Nift Labs and this experiment are independent of the Smithsonian Institution. Smithsonian names, museum names and collection names are used solely for attribution and identification of the source metadata. This project does not imply endorsement, partnership or official status.</p>
+  </section>
+  <section class="panel">
+    <h2>Take-down and correction</h2>
+    <p>This is a research experiment built from a pinned public metadata snapshot. For authoritative, current information, or to exercise rights relating to a record, consult the Smithsonian's official Open Access portal and the record's source institution.</p>
+  </section>
+@content
+</main>
+@input('templates/partials/footer.html')
+</body>
+</html>

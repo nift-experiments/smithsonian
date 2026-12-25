@@ -1,0 +1,36 @@
+$[p := "generated/data/routes/" + page.name + ".json"]$[d := inject(p)]
+<!doctype html>
+<html lang="en">
+<head>
+@input('templates/partials/head.html')
+</head>
+<body>
+@input('templates/partials/header.html')
+<main id="main" class="wrap page prose-page">
+  <p class="eyebrow">Independent experiment</p>
+  <h1>About this migration</h1>
+  <p class="lede">A faithful static migration of public Smithsonian Open Access collection metadata, built with Nift v4.21.0 for the Nift Labs migration programme.</p>
+  <section class="panel">
+    <h2>Scope</h2>
+    <p>This site publishes $[html_escape(d.total)] unique collection records from the Smithsonian Open Access EDAN metadata repository, across $[html_escape(d.units)] contributing units. It includes museum object records, archival components and archival collection descriptions that are publicly available in the source metadata feed.</p>
+    <p>It is <strong>not</strong> an official Smithsonian website and is not affiliated with or endorsed by the Smithsonian Institution. It does not reproduce the Smithsonian's public search application, collection management systems, digital asset delivery services or museum websites.</p>
+  </section>
+  <section class="panel">
+    <h2>What is preserved</h2>
+    <ul><li>Public record identifiers, titles, source record references and institution codes.</li><li>Descriptive metadata, names, dates, places, topics, object types, measurements and notes as present in the source.</li><li>Collection relationships, archival hierarchy fields and data-source attribution.</li><li>Metadata licence statements, media metadata and recorded media usage statements.</li><li>Stable record URLs following the public object identifier, plus institution and collection navigation.</li></ul>
+  </section>
+  <section class="panel">
+    <h2>What is intentionally excluded</h2>
+    <ul><li>Image, audio, video and 3D binaries, thumbnails and IIIF viewers.</li><li>Live search parity with the Smithsonian's production search infrastructure, which is not reproduced.</li><li>Authenticated or transactional museum functionality.</li><li>Media redistribution or hotlinking of digital assets.</li></ul>
+    <p>See <a href="/rights">rights and attribution</a> for licence and care notes.</p>
+  </section>
+  <section class="panel">
+    <h2>Method</h2>
+    <p>The pinned metadata snapshot was acquired from the public Smithsonian Open Access S3 metadata repository, prepared into compact page contexts and rendered as static HTML by Nift. Search is a separate local SQLite FTS5 index built from the same pins. Every generated artifact is derived from the same canonical source snapshot.</p>
+    <p>This implementation prioritizes faithful metadata presentation and maintainability. An independent agent-optimised sibling experiment explores a leaner page representation and layout.</p>
+  </section>
+@content
+</main>
+@input('templates/partials/footer.html')
+</body>
+</html>

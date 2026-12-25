@@ -1,0 +1,25 @@
+$[p := "generated/data/routes/" + page.name + ".json"]$[d := inject(p)]
+<!doctype html>
+<html lang="en">
+<head>
+@input('templates/partials/head.html')
+</head>
+<body>
+@input('templates/partials/header.html')
+<main id="main" class="wrap page">
+  <p class="eyebrow">Catalogue register</p>
+  <h1>Institutions and units</h1>
+  <p class="lede">Smithsonian museums, archives, libraries and research units represented in the pinned Open Access metadata snapshot. $[html_escape(d.total)] published records across $[html_escape(d.unit_count)] units.</p>
+  <div class="table-wrap">
+    <table class="register">
+      <thead><tr><th scope="col">Code</th><th scope="col">Institution or unit</th><th scope="col" class="num">Records</th></tr></thead>
+      <tbody>
+      @for(u : d.units){<tr><td class="mono">$[html_escape(u.code)]</td><td><a href="$[attr_escape(u.url)]">$[html_escape(u.name)]</a></td><td class="num">$[html_escape(u.count)]</td></tr>}
+      </tbody>
+    </table>
+  </div>
+@content
+</main>
+@input('templates/partials/footer.html')
+</body>
+</html>

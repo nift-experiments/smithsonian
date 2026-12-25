@@ -1,0 +1,39 @@
+$[p := "generated/data/routes/" + page.name + ".json"]$[d := inject(p)]
+<!doctype html>
+<html lang="en">
+<head>
+@input('templates/partials/head.html')
+</head>
+<body>
+@input('templates/partials/header.html')
+<main id="main" class="wrap page prose-page">
+  <p class="eyebrow">For developers and researchers</p>
+  <h1>Developer notes and routes</h1>
+  <p class="lede">Static record pages, an open route inventory and a small local search API for the migrated Smithsonian Open Access metadata snapshot.</p>
+  <section class="panel">
+    <h2>Route structure</h2>
+    <dl class="facts-list">
+      <dt>Home</dt><dd><code>/</code></dd>
+      <dt>Institutions index</dt><dd><code>/institutions</code></dd>
+      <dt>Institution page</dt><dd><code>/institutions/&lt;unit&gt;</code></dd>
+      <dt>Collection page</dt><dd><code>/collections/&lt;unit&gt;/&lt;slug&gt;-&lt;hash&gt;</code></dd>
+      <dt>Record page</dt><dd><code>/object/&lt;record-id&gt;</code></dd>
+      <dt>Search</dt><dd><code>/search?q=…&amp;unit=…&amp;type=…&amp;ot=…&amp;coll=…&amp;place=…&amp;topic=…</code></dd>
+      <dt>Search API</dt><dd><code>/api/search?q=…</code></dd>
+      <dt>Sitemaps</dt><dd><code>/sitemap-index.xml</code></dd>
+    </dl>
+  </section>
+  <section class="panel">
+    <h2>Search API</h2>
+    <p>The search service is isolated from page rendering and queries a local SQLite FTS5 database. Responses are JSON with <code>total</code>, <code>results</code> and global <code>facets</code>. Parameters: <code>q</code>, <code>unit</code>, <code>type</code>, <code>ot</code> (object type), <code>coll</code> (collection), <code>place</code>, <code>topic</code>, <code>page</code>, <code>per_page</code>.</p>
+    <p>Record pages are directly browsable without JavaScript; the search interface is a progressive enhancement.</p>
+  </section>
+  <section class="panel">
+    <h2>Publication and provenance</h2>
+    <p>Pages are composed with Nift v4.21.0 from prepared page contexts; static assets and generated output are separate from the source data. Sitemaps cover the full route inventory, and the repository carries acquisition and preparation scripts, verification checks and benchmark evidence. This experiment is unofficial and not affiliated with the Smithsonian.</p>
+  </section>
+@content
+</main>
+@input('templates/partials/footer.html')
+</body>
+</html>

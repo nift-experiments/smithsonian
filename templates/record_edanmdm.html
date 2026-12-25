@@ -1,0 +1,12 @@
+$[p := "generated/data/routes/" + page.name + ".json"]$[d := inject(p)]
+<!doctype html>
+<html lang="en">
+<head>
+@input('templates/partials/head.html')
+</head>
+<body class="record-page">
+@input('templates/partials/header.html')
+@input('templates/partials/record_body.html')
+@input('templates/partials/footer.html')
+</body>
+</html>

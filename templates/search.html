@@ -1,0 +1,27 @@
+$[p := "generated/data/routes/" + page.name + ".json"]$[d := inject(p)]
+<!doctype html>
+<html lang="en">
+<head>
+@input('templates/partials/head.html')
+<script src="@path('public/assets/search.js')" defer></script>
+</head>
+<body class="search-page">
+@input('templates/partials/header.html')
+<main id="main" class="wrap page">
+  <p class="eyebrow">Search the pinned snapshot</p>
+  <h1>Search records</h1>
+  <p class="lede">Search titles, names, places, topics, identifiers and descriptive metadata across $[html_escape(d.total)] records. Search runs against a separate local index; records remain browsable without JavaScript through institutions and static pages.</p>
+  <form id="search-form" class="search-form" role="search" action="/search" method="get">
+    <label class="visually-hidden" for="q">Search query</label>
+    <input id="q" name="q" type="search" placeholder="e.g. moon, pottery, type specimen, Washington…" autocomplete="off">
+    <button type="submit">Search</button>
+  </form>
+  <div class="search-layout">
+    <aside id="facets" class="facets" aria-label="Search filters"></aside>
+    <section id="results" class="results" aria-live="polite"><p class="search-hint">Enter a query or choose a filter to begin.</p></section>
+  </div>
+@content
+</main>
+@input('templates/partials/footer.html')
+</body>
+</html>

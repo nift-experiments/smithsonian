@@ -1,0 +1,62 @@
+$[p := "generated/data/routes/index.json"]$[d := inject(p)]
+<!doctype html>
+<html lang="en">
+<head>
+@input('templates/partials/head.html')
+</head>
+<body class="home-page">
+@input('templates/partials/header.html')
+<main id="main">
+  <section class="hero">
+    <div class="wrap hero-grid">
+      <div>
+        <p class="eyebrow">Unofficial Nift Labs migration experiment · Smithsonian Open Access metadata</p>
+        <h1>$[html_escape(d.total)] collection records.<br><em>One open, static catalogue.</em></h1>
+        <p class="lede">A faithful static publication of publicly released Smithsonian Open Access collection metadata, arranged by institution and record identifier, with search and rights metadata preserved.</p>
+        <form class="hero-search" action="/search" method="get" role="search"><label class="visually-hidden" for="q">Search the collection records</label><input id="q" name="q" type="search" placeholder="Search names, places, objects, topics…" autocomplete="off"><button type="submit">Search records</button></form>
+        <p class="hero-note">Metadata only. No museum images, audio or video are stored or hotlinked. This experiment is independent of the Smithsonian Institution.</p>
+      </div>
+      <figure class="ledger-plate" aria-label="Snapshot summary graphic">
+        <div class="plate-head"><span>CATALOGUE REGISTER</span><span>Nift v4.21.0</span></div>
+        <p class="plate-number">$[html_escape(d.total)]</p>
+        <p class="plate-sub">records across $[html_escape(d.units)] Smithsonian units</p>
+        <div class="plate-bars">
+          @for(t : d.types){<div class="bar-row"><span>$[html_escape(t.label)]</span><i><b style="width:$[t.pct]%"></b></i><strong>$[html_escape(t.count)]</strong></div>}
+        </div>
+        <p class="plate-foot">Static pages composed with Nift. Metadata licences and media rights are recorded from the source feed.</p>
+      </figure>
+    </div>
+  </section>
+  <section class="wrap section">
+    <div class="section-head"><div><p class="eyebrow">Browse the register</p><h2>Institutions and collections</h2></div><a class="text-link" href="/institutions">All $[html_escape(d.units)] institutions →</a></div>
+    <div class="unit-grid">
+      @for(u : d.top_units){
+      <article class="unit-card"><p class="unit-code">$[html_escape(u.code)]</p><h3><a href="$[attr_escape(u.url)]">$[html_escape(u.name)]</a></h3><p class="unit-count">$[html_escape(u.count)] records</p></article>
+      }
+    </div>
+  </section>
+  <section class="wrap section split">
+    <div class="panel">
+      <p class="eyebrow">Scope</p>
+      <h2>What is published here</h2>
+      <p>This site presents the public EDAN metadata records available in the Smithsonian Open Access S3 metadata repository: museum object records, archival components and archival collections. Each record keeps its source identifier, institution, descriptive text, indexes, provenance and rights fields.</p>
+      <p><a href="/about">Read about the migration scope and method</a></p>
+    </div>
+    <div class="panel">
+      <p class="eyebrow">Rights &amp; care</p>
+      <h2>Metadata, attribution, media</h2>
+      <p>Metadata is published under the source terms recorded per record, including CC0 where indicated. Media binaries are deliberately excluded. Record pages retain recorded media usage statements without embedding or linking image files as content.</p>
+      <p><a href="/rights">Data, rights and attribution</a></p>
+    </div>
+    <div class="panel">
+      <p class="eyebrow">For developers</p>
+      <h2>Open, inspectable output</h2>
+      <p>Every record has a stable static page. The site also exposes a compact search API over a local SQLite FTS5 index and public sitemaps generated from the complete route inventory.</p>
+      <p><a href="/developers">Developer notes and routes</a></p>
+    </div>
+  </section>
+@content
+</main>
+@input('templates/partials/footer.html')
+</body>
+</html>

@@ -1,0 +1,24 @@
+$[p := "generated/data/routes/" + page.name + ".json"]$[d := inject(p)]
+<!doctype html>
+<html lang="en">
+<head>
+@input('templates/partials/head.html')
+</head>
+<body>
+@input('templates/partials/header.html')
+<main id="main" class="wrap page">
+  <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Ledger</a><span aria-hidden="true">/</span><a href="/institutions">Institutions</a><span aria-hidden="true">/</span><a href="/institutions/$[attr_escape(d.unit_slug)]">$[html_escape(d.unit)]</a><span aria-hidden="true">/</span><span aria-current="page">Collection</span></nav>
+  <p class="eyebrow">Collection set · $[html_escape(d.unit_name)]</p>
+  <h1>$[html_escape(d.name)]</h1>
+  <p class="lede">$[html_escape(d.count)] records in this snapshot carry this collection or set name.</p>
+  <p><a class="button" href="/search?unit=$[attr_escape(d.unit)]&coll=$[attr_escape(d.name)]">Browse these records in search</a></p>
+  <section class="panel narrow">
+    <h2>Collection membership</h2>
+    <p>Collection membership is preserved from each record's source metadata (set or collection name). A record may belong to several collections, so counts are membership counts and are not mutually exclusive.</p>
+    <p><a href="/institutions/$[attr_escape(d.unit_slug)]">Back to $[html_escape(d.unit_name)]</a> · <a href="/rights">Rights and attribution</a></p>
+  </section>
+@content
+</main>
+@input('templates/partials/footer.html')
+</body>
+</html>
