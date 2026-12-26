@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"compress/gzip"
 	"bytes"
 	"crypto/sha1"
 	"encoding/hex"
@@ -717,10 +718,7 @@ func buildRec(r map[string]any, unitOverride string, mode string, unitNames map[
 		searchText = searchText[:12000]
 	}
 
-	uname := unitNames[unit]
-	if uname == "" {
-		uname = dataSource
-	}
+	uname := dataSource
 	if uname == "" {
 		uname = unit
 	}
@@ -758,19 +756,19 @@ func buildRec(r map[string]any, unitOverride string, mode string, unitNames map[
 	}
 	lic := map[string]any{"name": licName, "uri": licURI, "code": licCode, "access": access}
 	base := map[string]any{
-		"mode": mode, "id": name, "rid": rid, "url": url, "t": title, "heading": title, "u": unit, "un": uname, "us": uslug,
+		"id": name, "rid": rid, "url": url, "t": title, "heading": title, "u": unit, "un": uname,
 		"ty": rtype, "tyl": typeLabel(rtype), "m": meta, "src": srcURL, "edan": edanURL, "guid": guid,
 		"ds": dataSource, "acc": access, "lic": lic, "sets": sets, "ot": objectTypes, "media": media, "mc": mediaCount,
 		"unit_url": "/" + instPrefix(mode) + "/" + uslug,
-		"places": places, "dates": dates, "names": names, "topics": topics, "sci": sci,
-		"mod": rec.Mod, "ts": rec.TS,
+		"mod": rec.Mod,
 	}
 	if mode == "agent" {
 		base["x"] = factText
-		base["versions"] = niftVersion
 		rec.Ctx = base
 	} else {
 		base["sections"] = sections
+		base["places"] = places
+		base["topics"] = topics
 		rec.Ctx = base
 	}
 	// search row
@@ -1118,6 +1116,18 @@ func (st *Stats) remove(rec *Rec) {
 	}
 }
 
+func (st *Stats) removeUnit(unit string) {
+	if st.Total > 0 {
+		st.Total--
+	}
+	if us := st.Units[unit]; us != nil {
+		us.Count--
+		if us.Count <= 0 {
+			delete(st.Units, unit)
+		}
+	}
+}
+
 func addMapSlice(m map[string]int, vals []string) {
 	if len(vals) == 0 {
 		addMap(m, "")
@@ -1435,8 +1445,8 @@ func prepareFull(root, rawRoot, mode string, workers, limit int) error {
 		_ = json.Unmarshal(b, &skipSet)
 	}
 	_ = dupSkipUnit
-	for _, d := range []string{ctxPrefix, routesDir, searchDir, filepath.Join(root, ".nift"), filepath.Join(root, "generated")} {
-		if err := os.MkdirAll(d, 0755); err != nil {
+	for _, d := range []string{ctxPrefix, routesDir, searchDir, ".nift", "generated"} {
+		if err := os.MkdirAll(filepath.Join(root, d), 0755); err != nil {
 			return err
 		}
 	}
@@ -1476,9 +1486,12 @@ func prepareFull(root, rawRoot, mode string, workers, limit int) error {
 		routeFiles[f.unit] = rf
 		routeWriters[f.unit] = bufio.NewWriterSize(rf, 1<<20)
 	}
-	// search source shards per unit (faithful) / single for agent? keep per unit both
-	searchWriters := map[string]*bufio.Writer{}
-	searchFiles := map[string]*os.File{}
+	// search source shards per unit, gzip-compressed by one writer goroutine per unit
+	type searchSink struct {
+		ch   chan []byte
+		done chan error
+	}
+	searchSinks := map[string]*searchSink{}
 
 	workersN := workers
 	if workersN <= 0 {
@@ -1609,16 +1622,45 @@ func prepareFull(root, rawRoot, mode string, workers, limit int) error {
 	go func() { parseWg.Wait(); close(resCh) }()
 
 	openSearch := func(unit string) error {
-		if _, ok := searchWriters[unit]; ok {
+		if _, ok := searchSinks[unit]; ok {
 			return nil
 		}
-		p := filepath.Join(root, searchDir, slugify(unit)+".jsonl")
+		p := filepath.Join(root, searchDir, slugify(unit)+".jsonl.gz")
 		f, err := os.Create(p)
 		if err != nil {
 			return err
 		}
-		searchFiles[unit] = f
-		searchWriters[unit] = bufio.NewWriterSize(f, 1<<20)
+		_ = os.Remove(filepath.Join(root, searchDir, slugify(unit)+".jsonl"))
+		sink := &searchSink{ch: make(chan []byte, 16), done: make(chan error, 1)}
+		go func() {
+			gz, err := gzip.NewWriterLevel(f, gzip.BestSpeed)
+			if err != nil {
+				for range sink.ch {
+				}
+				sink.done <- err
+				f.Close()
+				return
+			}
+			var werr error
+			for b := range sink.ch {
+				if werr != nil {
+					continue
+				}
+				if _, err := gz.Write(b); err != nil {
+					werr = err
+				}
+			}
+			if werr == nil {
+				werr = gz.Close()
+			} else {
+				_ = gz.Close()
+			}
+			if cerr := f.Close(); werr == nil {
+				werr = cerr
+			}
+			sink.done <- werr
+		}()
+		searchSinks[unit] = sink
 		return nil
 	}
 	st := newStats()
@@ -1643,7 +1685,7 @@ func prepareFull(root, rawRoot, mode string, workers, limit int) error {
 				if err := openSearch(unit); err != nil {
 					return err
 				}
-				searchWriters[unit].Write(cur.search)
+				searchSinks[unit].ch <- cur.search
 				rw := routeWriters[unit]
 				if rw == nil {
 					p := filepath.Join(root, routesDir, slugify(unit)+".jsonl")
@@ -1692,11 +1734,11 @@ func prepareFull(root, rawRoot, mode string, workers, limit int) error {
 			return err
 		}
 	}
-	for u, w := range searchWriters {
-		if err := w.Flush(); err != nil {
-			return err
-		}
-		if err := searchFiles[u].Close(); err != nil {
+	for _, sink := range searchSinks {
+		close(sink.ch)
+	}
+	for _, sink := range searchSinks {
+		if err := <-sink.done; err != nil {
 			return err
 		}
 	}
@@ -1859,6 +1901,8 @@ type changeEvent struct {
 
 type changeLine struct {
 	Op   string         `json:"op"`
+	ID   string         `json:"id,omitempty"`
+	Unit string         `json:"unit,omitempty"`
 	Old  map[string]any `json:"old,omitempty"`
 	New  map[string]any `json:"new,omitempty"`
 }
@@ -2226,7 +2270,7 @@ func runIncremental(root, mode string, changed []string) error {
 	changedBase := map[string]bool{}
 	type collKey struct{ unit, name string }
 	changedColl := map[collKey]bool{}
-	type statOp struct { add bool; rec *Rec }
+	type statOp struct { add bool; missing bool; rec *Rec }
 	statOps := []statOp{}
 	ip := instPrefix(mode)
 
@@ -2252,7 +2296,7 @@ func runIncremental(root, mode string, changed []string) error {
 		switch op {
 		case "delete":
 			deleted = append(deleted, name)
-			if oldRec != nil { statOps = append(statOps, statOp{add: false, rec: oldRec}) } else { statOps = append(statOps, statOp{add: false, rec: &Rec{Unit: unit}}) }
+			if oldRec != nil { statOps = append(statOps, statOp{add: false, rec: oldRec}) } else { statOps = append(statOps, statOp{add: false, missing: true, rec: &Rec{Unit: unit}}) }
 			if oldRec != nil {
 				for _, s := range oldRec.Sets { changedColl[collKey{oldRec.Unit, s}] = true }
 			}
@@ -2260,7 +2304,7 @@ func runIncremental(root, mode string, changed []string) error {
 			_ = os.Remove(filepath.Join(root, "public", name+".html"))
 			if err := rewriteTracked(trackedPath, nil, name); err != nil { return err }
 			if unit != "" { _ = rewriteUnitRoutes(filepath.Join(root, routesDir, slugify(unit)+".jsonl"), name) }
-			line, _ := json.Marshal(changeLine{Op: "delete", Old: oldSearch})
+			line, _ := json.Marshal(changeLine{Op: "delete", ID: rid, Unit: unit, Old: oldSearch})
 			cw.Write(line); cw.WriteByte('\n')
 			changedBase["index"] = true
 			changedBase[ip] = true
@@ -2278,7 +2322,7 @@ func runIncremental(root, mode string, changed []string) error {
 				if err := appendUnitRoute(root, rec.Unit, rline); err != nil { return err }
 			}
 			affected = append(affected, rec.Name)
-			line, _ := json.Marshal(changeLine{Op: op, Old: oldSearch, New: rec.Search})
+			line, _ := json.Marshal(changeLine{Op: op, ID: rec.Name, Unit: unit, Old: oldSearch, New: rec.Search})
 			cw.Write(line); cw.WriteByte('\n')
 			relevant, unitOrType, setsChanged, objOrSource := statsRelevantChange(oldRec, rec)
 			if op == "add" || oldRec == nil {
@@ -2307,6 +2351,12 @@ func runIncremental(root, mode string, changed []string) error {
 	if err := cw.Flush(); err != nil { return err }
 	if err := cf.Close(); err != nil { return err }
 	if err := os.Rename(changesFile+".tmp", changesFile); err != nil { return err }
+	if len(statOps) > 0 {
+		for _, n := range []string{"index", "about", "rights", "licences", "developers", "search"} {
+			changedBase[n] = true
+		}
+		changedBase[ip] = true
+	}
 	if len(statOps) > 0 || len(changedBase) > 0 || len(changedColl) > 0 {
 		st := newStats()
 		if b, err := os.ReadFile(filepath.Join(root, statsPath)); err == nil { _ = json.Unmarshal(b, st) }
@@ -2315,7 +2365,7 @@ func runIncremental(root, mode string, changed []string) error {
 		if st.ObjTypes == nil { st.ObjTypes = map[string]int{} }
 		if st.Collections == nil { st.Collections = map[string]int{} }
 		for _, op := range statOps {
-			if op.add { st.add(op.rec) } else { st.remove(op.rec) }
+			if op.add { st.add(op.rec) } else if op.missing { st.removeUnit(op.rec.Unit) } else { st.remove(op.rec) }
 		}
 		if err := writeJSON(filepath.Join(root, statsPath), st); err != nil { return err }
 		namesOut := map[string]string{}
@@ -2335,6 +2385,8 @@ func runIncremental(root, mode string, changed []string) error {
 				ctx["heading"] = "Institutions and units"; ctx["url"] = "/" + ip
 			} else if strings.HasPrefix(name, ip+"/") {
 				ctx["heading"] = ctx["name"]; ctx["url"] = "/" + name
+			} else if h, ok := map[string]string{"search": "Search the collections", "about": "About this experiment", "rights": "Data, rights and attribution", "licences": "Data, rights and attribution", "developers": "Developers and data"}[name]; ok {
+				ctx["heading"] = h; ctx["url"] = "/" + name
 			}
 			normalizePageCtx(ctx)
 			if err := writeJSON(contextPath(root, name), ctx); err != nil { return err }
