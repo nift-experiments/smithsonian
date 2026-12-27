@@ -33,7 +33,7 @@
           <section class="panel">
             <h2>Collection relationships</h2>
             <ul class="tag-list">
-              @for(s : d.sets){<li><a href="/search?coll=$[attr_escape(s)]">$[html_escape(s)]</a></li>}
+              @for(s : d.sets){<li><a href="/search?coll=$[attr_escape(s.replace("\n", " "))]">$[html_escape(s.replace("\n", " "))]</a></li>}
             </ul>
           </section>
           }
