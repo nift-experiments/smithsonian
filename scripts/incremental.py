@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Apply change events through preparation, Nift build, search and sitemaps."""
 from __future__ import annotations
-import argparse, hashlib, json, os, re, subprocess, sys, tempfile, time
+import argparse, hashlib, json, os, re, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -90,6 +90,14 @@ def save_state(state: dict) -> None:
     STATE.write_text(json.dumps(state, indent=2) + "\n")
 
 
+def tracked_registry_stamp() -> list[int] | None:
+    try:
+        st = (ROOT / ".nift" / "tracked.json").stat()
+        return [st.st_size, st.st_mtime_ns, st.st_ctime_ns, st.st_ino, st.st_dev]
+    except OSError:
+        return None
+
+
 def invalidation_signature() -> dict:
     sig = {}
     for p in sorted((ROOT / "templates").rglob("*")):
@@ -108,7 +116,7 @@ def main() -> None:
     ap.add_argument("--skip-build", action="store_true")
     ap.add_argument("--skip-search", action="store_true")
     ap.add_argument("--skip-sitemaps", action="store_true")
-    ap.add_argument("--max-targeted", type=int, default=50)
+    ap.add_argument("--max-targeted", type=int, default=1000)
     ap.add_argument("--max-age", type=float, default=21600.0)
     ap.add_argument("--decide-only", action="store_true")
     ap.add_argument("--report-out", default=str(ROOT / "generated" / "incremental-report.json"))
@@ -124,12 +132,14 @@ def main() -> None:
     prev_inv = state.get("invalidation", {})
     changed_shared = sorted(k for k in set(inv) | set(prev_inv) if inv.get(k) != prev_inv.get(k))
     stages = {}
+    saved_stamp = state.get("tracked_registry_stamp")
+    external_registry_change = saved_stamp is not None and saved_stamp != tracked_registry_stamp()
     if a.decide_only:
         reasons = []
+        if external_registry_change:
+            reasons.append("tracked_registry_changed_externally")
         if a.strategy == "full":
             reasons.append("explicit_full")
-        if has_delete:
-            reasons.append("delete_requires_reconciliation")
         if not state.get("shared_fingerprint") and a.strategy != "targeted":
             reasons.append("no_trusted_state")
         elif state.get("shared_fingerprint") != fp:
@@ -155,16 +165,29 @@ def main() -> None:
             prep = {}
         affected = [str(x) for x in prep.get("affected_names", [])]
         deleted = [str(x) for x in prep.get("deleted_names", [])]
+        batch_path = ROOT / "generated" / "tracked-batch.jsonl"
+        content_root = ROOT / "content"
+        content_root_existed = content_root.exists()
+        if batch_path.exists() and batch_path.stat().st_size > 0:
+            stages["tracking_registry"] = run([NIFT, "track", "--batch", str(batch_path)])
+            if not content_root_existed and content_root.exists():
+                # Preserve the optional-content layout of the existing build
+                # state: track --batch materialises empty content files, which
+                # would otherwise make the previously absent content root
+                # appear and invalidate every page's absent-dependency record.
+                shutil.rmtree(content_root, ignore_errors=True)
+        post_registry_stamp = tracked_registry_stamp()
     else:
         prep = {}
+        post_registry_stamp = tracked_registry_stamp()
     reasons = []
     if a.strategy == "full":
         reasons.append("explicit_full")
-    if has_delete or deleted:
-        reasons.append("delete_requires_reconciliation")
+    if external_registry_change:
+        reasons.append("tracked_registry_changed_externally")
     if prep.get("needs_full_fallback"):
         reasons.append("prepare_requested_fallback")
-    if events and not affected and not has_delete:
+    if events and not affected:
         reasons.append("no_exact_targets")
     if changed_shared and events:
         if a.strategy == "targeted" and not has_delete and not any(r.startswith("changed_shared") for r in reasons):
@@ -218,6 +241,7 @@ def main() -> None:
         state = {
             "strategy": decision, "events": len(events), "affected": len(affected),
             "shared_fingerprint": fp, "invalidation": inv,
+            "tracked_registry_stamp": post_registry_stamp,
             "last_success_epoch": time.time(),
             "targeted_since_full": (0 if decision == "full" else int(state.get("targeted_since_full", 0)) + 1),
             "last_full_epoch": (time.time() if decision == "full" else float(state.get("last_full_epoch", time.time()))),

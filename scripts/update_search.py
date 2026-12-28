@@ -65,14 +65,18 @@ def stored_values(conn: sqlite3.Connection, ident: str) -> dict:
     if not row:
         return {}
     d = dict(zip(INS_COLS, row))
-    if "sub" in INS_COLS:
-        ot = unpack_packed(d.get("ot")); sets = unpack_packed(d.get("sets")); places = unpack_packed(d.get("places")); topics = unpack_packed(d.get("topics"))
-        return {"id": d["id"], "url": d["url"], "u": d["unit"], "ty": d["type"], "t": d["title"], "sub": d["sub"],
-                "ot": ot, "sets": sets, "places": places, "topics": topics, "text": ""}
     ot = unpack_packed(d.get("ot")); sets = unpack_packed(d.get("sets")); places = unpack_packed(d.get("places")); topics = unpack_packed(d.get("topics"))
-    return {"id": d["id"], "url": d["url"], "u": d["unit"], "ty": d["type"], "t": d["title"], "ds": d.get("ds", ""),
-            "ot": ot, "sets": sets, "places": places, "dates": d.get("dates", ""), "names": d.get("names", ""),
-            "sci": d.get("sci", ""), "topics": topics, "text": ""}
+    if "sub" in INS_COLS:
+        out = {"id": d["id"], "url": d["url"], "u": d["unit"], "ty": d["type"], "t": d["title"], "sub": d["sub"],
+               "ot": ot, "sets": sets, "places": places, "topics": topics, "text": ""}
+    else:
+        out = {"id": d["id"], "url": d["url"], "u": d["unit"], "ty": d["type"], "t": d["title"], "ds": d.get("ds", ""),
+               "ot": ot, "sets": sets, "places": places, "dates": d.get("dates", ""), "names": d.get("names", ""),
+               "sci": d.get("sci", ""), "topics": topics, "text": ""}
+    out["_facets"] = {"unit": [str(out.get("u") or "")], "type": [str(out.get("ty") or "")],
+                      "ot": list(out.get("ot") or []), "coll": list(out.get("sets") or []),
+                      "place": list(out.get("places") or []), "topic": list(out.get("topics") or [])}
+    return out
 
 
 def shard_map(root: Path) -> dict[str, list[Path]]:
@@ -107,25 +111,36 @@ def apply_change(conn: sqlite3.Connection, next_rid: list[int], ch: dict, deltas
     op = ch.get("op")
     old = values(ch.get("old"))
     new = values(ch.get("new"))
-    if not old and ch.get("id") and op in ("delete", "update"):
-        old = stored_values(conn, str(ch.get("id")))
-    rid = None
-    if old:
+    old_id = str((old or {}).get("id") or ch.get("id") or "")
+    new_id = str((new or {}).get("id") or old_id)
+    stored_old = stored_values(conn, old_id) if old_id else {}
+    stored_new = stored_old if new_id == old_id else (stored_values(conn, new_id) if new_id else {})
+
+    def adjust(rec: dict, sign: int) -> None:
+        if not rec:
+            return
         for kind in FACET_KINDS:
-            for value in set(str(x).strip() for x in old["_facets"][kind] if str(x).strip()):
-                deltas[kind][value] -= 1
-        row = conn.execute("SELECT rid FROM records WHERE id=?", (old["id"],)).fetchone()
+            for value in set(str(x).strip() for x in rec["_facets"][kind] if str(x).strip()):
+                deltas[kind][value] += sign
+
+    # Adjust facets from the rows actually present in this shard, not from the
+    # event payload: a delete/update whose old row is absent must not undercount.
+    adjust(stored_old, -1)
+    if new_id != old_id:
+        adjust(stored_new, -1)
+
+    rid = None
+    if stored_old:
+        row = conn.execute("SELECT rid FROM records WHERE id=?", (stored_old["id"],)).fetchone()
         if row:
             rid = row[0]
             conn.execute("DELETE FROM records_fts WHERE rowid=?", (rid,))
-            if not new or new.get("id") != old.get("id"):
+            if not new or new.get("id") != stored_old["id"]:
                 conn.execute("DELETE FROM records WHERE rid=?", (rid,))
                 if new:
                     rid = None
     if new:
-        for kind in FACET_KINDS:
-            for value in set(str(x).strip() for x in new["_facets"][kind] if str(x).strip()):
-                deltas[kind][value] += 1
+        adjust(new, 1)
         rowvals = [new[k] for k in INS_COLS]
         existing = conn.execute("SELECT rid FROM records WHERE id=?", (new["id"],)).fetchone()
         if existing:
@@ -140,7 +155,6 @@ def apply_change(conn: sqlite3.Connection, next_rid: list[int], ch: dict, deltas
             conn.execute("INSERT INTO records(rid," + ",".join(INS_COLS) + ") VALUES (" + ",".join("?" * (len(INS_COLS) + 1)) + ")", (rid, *rowvals))
         conn.execute("INSERT INTO records_fts(rowid,text) VALUES (?,?)", (rid, new["_fts"]))
     return op or "unknown"
-
 
 def apply(changes_path: Path, db_path: Path, report_path: Path | None = None) -> dict:
     t0 = time.perf_counter()
